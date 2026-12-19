@@ -240,7 +240,11 @@ class IslandOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(8)
+            if (Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            y = dp(0)
         }
 
         wm.addView(island, params)
@@ -312,7 +316,7 @@ class IslandOverlayService : Service() {
         )
 
         params.y = dp(
-            prefs.getInt("island_position", 8).coerceIn(0, 80)
+            prefs.getInt("island_position", 0).coerceIn(0, 80)
         )
 
         island?.background = createBackground()
