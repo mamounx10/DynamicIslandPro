@@ -80,6 +80,14 @@ class IslandOverlayService : Service() {
     private var batteryLevel = -1
     private var lowBattery = false
     private var charging = false
+    private var chargingEvent = ""
+    private var previousCharging: Boolean? = null
+
+    private val chargingReset = Runnable {
+        chargingEvent = ""
+        render()
+    }
+
 
     private val volumeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
@@ -156,6 +164,7 @@ class IslandOverlayService : Service() {
             notificationActive = true
 
             mainHandler.removeCallbacks(notificationReset)
+        mainHandler.removeCallbacks(chargingReset)
             mainHandler.postDelayed(notificationReset, 5000)
 
             render()
@@ -184,9 +193,23 @@ class IslandOverlayService : Service() {
                 BatteryManager.EXTRA_STATUS, -1
             )
 
-            charging =
+            val newCharging =
                 status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL
+
+            if (previousCharging != null && previousCharging != newCharging) {
+                chargingEvent = if (newCharging) {
+                    "⚡ Charger connected"
+                } else {
+                    "🔋 Charger disconnected"
+                }
+
+                mainHandler.removeCallbacks(chargingReset)
+                mainHandler.postDelayed(chargingReset, 3500)
+            }
+
+            previousCharging = newCharging
+            charging = newCharging
 
             render()
         }
@@ -542,7 +565,11 @@ class IslandOverlayService : Service() {
             }
         }
 
-        label?.text = displayText
+        label?.text = if (chargingEvent.isNotBlank()) {
+            chargingEvent + " • " + battery
+        } else {
+            displayText
+        }
 
         networkLabel?.text = getNetworkStatus()
         networkLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
