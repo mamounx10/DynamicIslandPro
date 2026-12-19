@@ -2,6 +2,10 @@
 package com.example.dynamicisland
 
 import android.animation.ValueAnimator
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothDevice
+import android.content.pm.PackageManager
 import android.view.animation.DecelerateInterpolator
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -45,6 +49,7 @@ class IslandOverlayService : Service() {
     private var label: TextView? = null
     private var volumeLabel: TextView? = null
     private var networkLabel: TextView? = null
+    private var bluetoothLabel: TextView? = null
     private var artworkView: ImageView? = null
     private var albumArt: Bitmap? = null
     private var controls: LinearLayout? = null
@@ -106,6 +111,43 @@ class IslandOverlayService : Service() {
             capabilities: NetworkCapabilities
         ) {
             mainHandler.post { render() }
+        }
+    }
+
+
+    private val bluetoothReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            mainHandler.post { render() }
+        }
+    }
+
+    private fun getBluetoothStatus(): String {
+        return try {
+            val manager = getSystemService(BLUETOOTH_SERVICE) as BluetoothManager
+            val adapter = manager.adapter ?: return "Bluetooth unavailable"
+
+            if (Build.VERSION.SDK_INT >= 31 &&
+                checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT)
+                    != PackageManager.PERMISSION_GRANTED
+            ) {
+                return "Bluetooth permission required"
+            }
+
+            if (!adapter.isEnabled) return "Bluetooth OFF"
+
+            val device = adapter.bondedDevices.firstOrNull {
+                it.bondState == BluetoothDevice.BOND_BONDED
+            }
+
+            if (device != null) {
+                "Bluetooth ON • ${device.name ?: "Connected device"}"
+            } else {
+                "Bluetooth ON"
+            }
+        } catch (_: SecurityException) {
+            "Bluetooth permission required"
+        } catch (_: Exception) {
+            "Bluetooth status unavailable"
         }
     }
 
@@ -273,6 +315,12 @@ class IslandOverlayService : Service() {
             gravity = Gravity.CENTER
         }
 
+        bluetoothLabel = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            gravity = Gravity.CENTER
+        }
+
         artworkView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
@@ -313,6 +361,11 @@ class IslandOverlayService : Service() {
 
             addView(
                 networkLabel,
+                LinearLayout.LayoutParams(-1, dp(22))
+            )
+
+            addView(
+                bluetoothLabel,
                 LinearLayout.LayoutParams(-1, dp(22))
             )
 
@@ -483,6 +536,9 @@ class IslandOverlayService : Service() {
         networkLabel?.text = getNetworkStatus()
         networkLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
 
+        bluetoothLabel?.text = "ᛒ  ${getBluetoothStatus()}"
+        bluetoothLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
+
         volumeLabel?.text = "🔊 Media volume: $volumePercent%"
         volumeLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
 
@@ -570,6 +626,7 @@ class IslandOverlayService : Service() {
         artworkView = null
         volumeLabel = null
         networkLabel = null
+        bluetoothLabel = null
         albumArt = null
 
         super.onDestroy()
