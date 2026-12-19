@@ -78,20 +78,13 @@ class IslandOverlayService : Service() {
     }
     private var mediaInfo = "No music playing"
     private var batteryLevel = -1
+    private var lowBattery = false
     private var charging = false
 
     private val volumeObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
             volumeActive = true
             mainHandler.removeCallbacks(volumeReset)
-
-        try {
-            val connectivity = getSystemService(
-                CONNECTIVITY_SERVICE
-            ) as ConnectivityManager
-            connectivity.unregisterNetworkCallback(networkCallback)
-        } catch (_: Exception) {
-        }
             mainHandler.postDelayed(volumeReset, 2500)
             render()
         }
@@ -173,9 +166,19 @@ class IslandOverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
 
-            batteryLevel = intent.getIntExtra(
+            val level = intent.getIntExtra(
                 BatteryManager.EXTRA_LEVEL, -1
             )
+            val scale = intent.getIntExtra(
+                BatteryManager.EXTRA_SCALE, 100
+            )
+
+            batteryLevel = if (level >= 0 && scale > 0) {
+                (level * 100 / scale).coerceIn(0, 100)
+            } else {
+                -1
+            }
+            lowBattery = batteryLevel in 0..15
 
             val status = intent.getIntExtra(
                 BatteryManager.EXTRA_STATUS, -1
@@ -526,11 +529,14 @@ class IslandOverlayService : Service() {
         val displayText = if (expanded) {
             val mainText = if (hasMusic) mediaInfo else lastMessage
 
-            "$mainText\n$batteryIcon $battery    $time\nTap to collapse"
+            "$mainText\n$batteryIcon $battery" +
+                (if (lowBattery) "  ⚠️ Low battery" else "") +
+                "    $time\nTap to collapse"
         } else {
             when {
                 volumeActive -> "🔊  $volumePercent%"
                 notificationActive -> "●  $lastMessage"
+                lowBattery -> "⚠️  Low battery • $battery"
                 charging -> "⚡  $battery"
                 else -> "●  Dynamic Island"
             }
@@ -606,6 +612,15 @@ class IslandOverlayService : Service() {
 
         mainHandler.removeCallbacks(volumeReset)
         contentResolver.unregisterContentObserver(volumeObserver)
+
+        try {
+            val connectivity = getSystemService(
+                CONNECTIVITY_SERVICE
+            ) as ConnectivityManager
+            connectivity.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
+
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
 
         try {
