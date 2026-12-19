@@ -48,6 +48,12 @@ class IslandOverlayService : Service() {
     private var expanded = false
     private var sizeAnimator: ValueAnimator? = null
     private var lastMessage = "Dynamic Island"
+    private var notificationActive = false
+
+    private val notificationReset = Runnable {
+        notificationActive = false
+        render()
+    }
     private var mediaInfo = "No music playing"
     private var batteryLevel = -1
     private var charging = false
@@ -61,6 +67,11 @@ class IslandOverlayService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val message = intent?.getStringExtra(EXTRA_TEXT) ?: return
             lastMessage = message.take(180)
+            notificationActive = true
+
+            mainHandler.removeCallbacks(notificationReset)
+            mainHandler.postDelayed(notificationReset, 5000)
+
             render()
         }
     }
@@ -323,10 +334,10 @@ class IslandOverlayService : Service() {
 
             "$mainText\n$batteryIcon $battery    $time\nTap to collapse"
         } else {
-            if (charging) {
-                "⚡  $battery"
-            } else {
-                "●  Dynamic Island"
+            when {
+                notificationActive -> "●  $lastMessage"
+                charging -> "⚡  $battery"
+                else -> "●  Dynamic Island"
             }
         }
 
@@ -378,6 +389,7 @@ class IslandOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(notificationReset)
         mediaHelper?.stop()
         mediaHelper = null
 
