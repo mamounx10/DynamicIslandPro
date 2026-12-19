@@ -252,6 +252,30 @@ class MainActivity : Activity() {
         }
 
         addButton(controls,
+            if (english) "Grant Bluetooth permission" else "السماح بصلاحية البلوتوث"
+        ) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val permission = android.Manifest.permission.BLUETOOTH_CONNECT
+
+                if (checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(permission), 301)
+                } else {
+                    Toast.makeText(
+                        this,
+                        if (english) "Bluetooth permission already granted" else "صلاحية البلوتوث مفعّلة مسبقاً",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } else {
+                Toast.makeText(
+                    this,
+                    if (english) "Bluetooth permission is not required" else "لا تحتاج إلى هذه الصلاحية على إصدار أندرويد الحالي",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+
+        addButton(controls,
             if (english) "Switch language" else "تغيير اللغة / Switch language"
         ) {
             english = !english
