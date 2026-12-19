@@ -213,6 +213,11 @@ class IslandOverlayService : Service() {
             IntentFilter(ACTION_NOTIFICATION)
         )
 
+        registerLocalReceiver(
+            bluetoothReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+        )
+
         mediaHelper = MediaControllerHelper(this) { info, artwork ->
             mainHandler.post {
                 mediaInfo = info
@@ -610,6 +615,11 @@ class IslandOverlayService : Service() {
 
         try {
             unregisterReceiver(notificationReceiver)
+        } catch (_: Exception) {
+        }
+
+        try {
+            unregisterReceiver(bluetoothReceiver)
         } catch (_: Exception) {
         }
 
