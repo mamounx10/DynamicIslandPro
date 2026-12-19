@@ -6,6 +6,9 @@ import android.view.animation.DecelerateInterpolator
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.database.ContentObserver
+import android.media.AudioManager
+import android.provider.Settings
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
@@ -37,6 +40,7 @@ class IslandOverlayService : Service() {
 
     private var island: LinearLayout? = null
     private var label: TextView? = null
+    private var volumeLabel: TextView? = null
     private var artworkView: ImageView? = null
     private var albumArt: Bitmap? = null
     private var controls: LinearLayout? = null
@@ -50,6 +54,11 @@ class IslandOverlayService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var expanded = false
+    private var volumeActive = false
+    private val volumeReset = Runnable {
+        volumeActive = false
+        render()
+    }
     private var sizeAnimator: ValueAnimator? = null
     private var lastMessage = "Dynamic Island"
     private var notificationActive = false
@@ -61,6 +70,15 @@ class IslandOverlayService : Service() {
     private var mediaInfo = "No music playing"
     private var batteryLevel = -1
     private var charging = false
+
+    private val volumeObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            volumeActive = true
+            mainHandler.removeCallbacks(volumeReset)
+            mainHandler.postDelayed(volumeReset, 2500)
+            render()
+        }
+    }
 
     private val settingsListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -107,6 +125,12 @@ class IslandOverlayService : Service() {
         prefs = getSharedPreferences("island_settings", MODE_PRIVATE)
 
         prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+
+        contentResolver.registerContentObserver(
+            Settings.System.getUriFor("volume_music"),
+            false,
+            volumeObserver
+        )
 
         registerLocalReceiver(
             batteryReceiver,
@@ -199,6 +223,13 @@ class IslandOverlayService : Service() {
             mediaHelper?.next()
         }
 
+        volumeLabel = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+
         artworkView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
@@ -235,6 +266,11 @@ class IslandOverlayService : Service() {
             addView(
                 label,
                 LinearLayout.LayoutParams(-1, -2)
+            )
+
+            addView(
+                volumeLabel,
+                LinearLayout.LayoutParams(-1, dp(22))
             )
 
             addView(
@@ -347,12 +383,18 @@ class IslandOverlayService : Service() {
             mediaInfo != "No music available" &&
             mediaInfo != "Enable notification access"
 
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        val currentVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val maxVolume = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val volumePercent = currentVolume * 100 / maxVolume.coerceAtLeast(1)
+
         val displayText = if (expanded) {
             val mainText = if (hasMusic) mediaInfo else lastMessage
 
             "$mainText\n$batteryIcon $battery    $time\nTap to collapse"
         } else {
             when {
+                volumeActive -> "🔊  $volumePercent%"
                 notificationActive -> "●  $lastMessage"
                 charging -> "⚡  $battery"
                 else -> "●  Dynamic Island"
@@ -360,6 +402,9 @@ class IslandOverlayService : Service() {
         }
 
         label?.text = displayText
+
+        volumeLabel?.text = "🔊 Media volume: $volumePercent%"
+        volumeLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
 
         artworkView?.setImageBitmap(albumArt)
         artworkView?.visibility = if (expanded && hasMusic && albumArt != null) {
@@ -418,6 +463,8 @@ class IslandOverlayService : Service() {
         mediaHelper?.stop()
         mediaHelper = null
 
+        mainHandler.removeCallbacks(volumeReset)
+        contentResolver.unregisterContentObserver(volumeObserver)
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
 
         try {
@@ -441,6 +488,7 @@ class IslandOverlayService : Service() {
         label = null
         controls = null
         artworkView = null
+        volumeLabel = null
         albumArt = null
 
         super.onDestroy()
