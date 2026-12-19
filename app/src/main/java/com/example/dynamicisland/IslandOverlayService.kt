@@ -1,4 +1,8 @@
-package com.example.dynamicislandimport android.app.Serviceimport android.content.BroadcastReceiver
+
+package com.example.dynamicisland
+
+import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -9,8 +13,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,8 +33,19 @@ class IslandOverlayService : Service() {
 
     private var island: LinearLayout? = null
     private var label: TextView? = null
+    private var controls: LinearLayout? = null
+
+    private var previousButton: TextView? = null
+    private var playButton: TextView? = null
+    private var nextButton: TextView? = null
+
+    private var mediaHelper: MediaControllerHelper? = null
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private var expanded = false
     private var lastMessage = "Dynamic Island"
+    private var mediaInfo = "No music playing"
     private var batteryLevel = -1
     private var charging = false
 
@@ -82,6 +100,15 @@ class IslandOverlayService : Service() {
             IntentFilter(ACTION_NOTIFICATION)
         )
 
+        mediaHelper = MediaControllerHelper(this) { info ->
+            mainHandler.post {
+                mediaInfo = info
+                render()
+            }
+        }
+
+        mediaHelper?.start()
+
         render()
     }
 
@@ -111,6 +138,23 @@ class IslandOverlayService : Service() {
         }
     }
 
+    private fun makeButton(
+        text: String,
+        action: () -> Unit
+    ): TextView {
+        return TextView(this).apply {
+            this.text = text
+            setTextColor(Color.WHITE)
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            isClickable = true
+            setOnClickListener {
+                action()
+            }
+        }
+    }
+
     private fun ensureOverlay() {
         if (island != null) return
 
@@ -124,6 +168,39 @@ class IslandOverlayService : Service() {
             )
         }
 
+        previousButton = makeButton("⏮") {
+            mediaHelper?.previous()
+        }
+
+        playButton = makeButton("▶") {
+            mediaHelper?.playPause()
+        }
+
+        nextButton = makeButton("⏭") {
+            mediaHelper?.next()
+        }
+
+        controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+
+            addView(
+                previousButton,
+                LinearLayout.LayoutParams(0, -2, 1f)
+            )
+
+            addView(
+                playButton,
+                LinearLayout.LayoutParams(0, -2, 1f)
+            )
+
+            addView(
+                nextButton,
+                LinearLayout.LayoutParams(0, -2, 1f)
+            )
+        }
+
         island = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -133,6 +210,11 @@ class IslandOverlayService : Service() {
 
             addView(
                 label,
+                LinearLayout.LayoutParams(-1, -2)
+            )
+
+            addView(
+                controls,
                 LinearLayout.LayoutParams(-1, -2)
             )
 
@@ -180,8 +262,14 @@ class IslandOverlayService : Service() {
 
         val batteryIcon = if (charging) "⚡" else "🔋"
 
+        val hasMusic = mediaInfo != "No music playing" &&
+            mediaInfo != "No music available" &&
+            mediaInfo != "Enable notification access"
+
         val displayText = if (expanded) {
-            "●  $lastMessage\n$batteryIcon $battery    $time\nTap to collapse"
+            val mainText = if (hasMusic) mediaInfo else lastMessage
+
+            "$mainText\n$batteryIcon $battery    $time\nTap to collapse"
         } else {
             if (charging) {
                 "⚡  $battery"
@@ -192,23 +280,36 @@ class IslandOverlayService : Service() {
 
         label?.text = displayText
 
+        controls?.visibility = if (expanded && hasMusic) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+
+        playButton?.text = if (mediaInfo.contains("Playing")) {
+            "⏸"
+        } else {
+            "▶"
+        }
+
         val baseWidth = prefs.getInt("island_width", 178)
             .coerceIn(140, 320)
 
-        val screenWidth = resources.displayMetrics.widthPixels
+        val density = resources.displayMetrics.density
+        val screenWidthDp = (resources.displayMetrics.widthPixels / density).toInt()
+
         val expandedWidth = (baseWidth + 100)
-            .coerceAtMost(screenWidth / resources.displayMetrics.density.toInt() - 24)
+            .coerceAtMost(screenWidthDp - 24)
 
-        val wantedWidth = dp(
-            if (expanded) expandedWidth else baseWidth
+        params.width = dp(if (expanded) expandedWidth else baseWidth)
+
+        params.height = dp(
+            if (expanded) {
+                if (hasMusic) 116 else 82
+            } else {
+                40
+            }
         )
-
-        val wantedHeight = dp(
-            if (expanded) 82 else 40
-        )
-
-        params.width = wantedWidth
-        params.height = wantedHeight
 
         params.y = dp(
             prefs.getInt("island_position", 8).coerceIn(0, 80)
@@ -225,6 +326,9 @@ class IslandOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        mediaHelper?.stop()
+        mediaHelper = null
+
         prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
 
         try {
@@ -246,6 +350,7 @@ class IslandOverlayService : Service() {
 
         island = null
         label = null
+        controls = null
 
         super.onDestroy()
     }
