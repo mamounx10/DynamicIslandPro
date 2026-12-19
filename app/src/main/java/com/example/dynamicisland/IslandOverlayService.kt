@@ -204,6 +204,10 @@ class IslandOverlayService : Service() {
                     "🔋 Charger disconnected"
                 }
 
+                if (newCharging && !expanded) {
+                    expandForCharging()
+                }
+
                 mainHandler.removeCallbacks(chargingReset)
                 mainHandler.postDelayed(chargingReset, 3500)
             }
@@ -447,6 +451,80 @@ class IslandOverlayService : Service() {
         }
 
         wm.addView(island, params)
+    }
+
+    private fun expandForCharging() {
+        if (expanded) return
+
+        val oldWidth = params.width
+        val oldHeight = params.height
+
+        expanded = true
+        render()
+
+        val targetWidth = params.width
+        val targetHeight = params.height
+
+        params.width = oldWidth
+        params.height = oldHeight
+
+        try {
+            island?.let { wm.updateViewLayout(it, params) }
+        } catch (_: Exception) {
+            expanded = false
+            return
+        }
+
+        sizeAnimator?.cancel()
+
+        sizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300
+            interpolator = DecelerateInterpolator()
+
+            addUpdateListener { animator ->
+                val progress = animator.animatedValue as Float
+                params.width = (oldWidth + (targetWidth - oldWidth) * progress).toInt()
+                params.height = (oldHeight + (targetHeight - oldHeight) * progress).toInt()
+
+                try {
+                    island?.let { wm.updateViewLayout(it, params) }
+                } catch (_: Exception) {
+                }
+            }
+
+            start()
+        }
+
+        mainHandler.postDelayed({
+            if (chargingEvent.isBlank()) return@postDelayed
+
+            val fromWidth = params.width
+            val fromHeight = params.height
+            val toWidth = dp(178)
+            val toHeight = dp(40)
+
+            expanded = false
+            render()
+
+            sizeAnimator?.cancel()
+            sizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 300
+                interpolator = DecelerateInterpolator()
+
+                addUpdateListener { animator ->
+                    val progress = animator.animatedValue as Float
+                    params.width = (fromWidth + (toWidth - fromWidth) * progress).toInt()
+                    params.height = (fromHeight + (toHeight - fromHeight) * progress).toInt()
+
+                    try {
+                        island?.let { wm.updateViewLayout(it, params) }
+                    } catch (_: Exception) {
+                    }
+                }
+
+                start()
+            }
+        }, 3500)
     }
 
     private fun toggleExpanded() {
