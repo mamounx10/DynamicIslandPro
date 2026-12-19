@@ -1,8 +1,4 @@
-
-package com.example.dynamicisland
-
-import android.app.Service
-import android.content.BroadcastReceiver
+package com.example.dynamicislandimport android.app.Serviceimport android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -263,4 +259,3 @@ class IslandOverlayService : Service() {
         const val EXTRA_TEXT = "text"
     }
 }
-D
