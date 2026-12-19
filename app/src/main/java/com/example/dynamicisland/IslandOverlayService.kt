@@ -6,6 +6,9 @@ import android.view.animation.DecelerateInterpolator
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.database.ContentObserver
 import android.media.AudioManager
 import android.provider.Settings
@@ -41,6 +44,7 @@ class IslandOverlayService : Service() {
     private var island: LinearLayout? = null
     private var label: TextView? = null
     private var volumeLabel: TextView? = null
+    private var networkLabel: TextView? = null
     private var artworkView: ImageView? = null
     private var albumArt: Bitmap? = null
     private var controls: LinearLayout? = null
@@ -75,8 +79,33 @@ class IslandOverlayService : Service() {
         override fun onChange(selfChange: Boolean) {
             volumeActive = true
             mainHandler.removeCallbacks(volumeReset)
+
+        try {
+            val connectivity = getSystemService(
+                CONNECTIVITY_SERVICE
+            ) as ConnectivityManager
+            connectivity.unregisterNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
             mainHandler.postDelayed(volumeReset, 2500)
             render()
+        }
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            mainHandler.post { render() }
+        }
+
+        override fun onLost(network: Network) {
+            mainHandler.post { render() }
+        }
+
+        override fun onCapabilitiesChanged(
+            network: Network,
+            capabilities: NetworkCapabilities
+        ) {
+            mainHandler.post { render() }
         }
     }
 
@@ -151,6 +180,14 @@ class IslandOverlayService : Service() {
         }
 
         mediaHelper?.start()
+
+        try {
+            val connectivity = getSystemService(
+                CONNECTIVITY_SERVICE
+            ) as ConnectivityManager
+            connectivity.registerDefaultNetworkCallback(networkCallback)
+        } catch (_: Exception) {
+        }
 
         render()
     }
@@ -230,6 +267,12 @@ class IslandOverlayService : Service() {
             visibility = View.GONE
         }
 
+        networkLabel = TextView(this).apply {
+            setTextColor(Color.LTGRAY)
+            textSize = 11f
+            gravity = Gravity.CENTER
+        }
+
         artworkView = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             visibility = View.GONE
@@ -266,6 +309,11 @@ class IslandOverlayService : Service() {
             addView(
                 label,
                 LinearLayout.LayoutParams(-1, -2)
+            )
+
+            addView(
+                networkLabel,
+                LinearLayout.LayoutParams(-1, dp(22))
             )
 
             addView(
@@ -363,6 +411,35 @@ class IslandOverlayService : Service() {
         }
     }
 
+    private fun getNetworkStatus(): String {
+        return try {
+            val connectivity = getSystemService(
+                CONNECTIVITY_SERVICE
+            ) as ConnectivityManager
+
+            val network = connectivity.activeNetwork
+                ?: return "🌐 No internet connection"
+
+            val capabilities = connectivity.getNetworkCapabilities(network)
+                ?: return "🌐 No internet connection"
+
+            when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ->
+                    "📶 Connected via Wi-Fi"
+
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ->
+                    "📱 Connected via mobile data"
+
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ->
+                    "🔌 Connected via Ethernet"
+
+                else -> "🌐 Connected"
+            }
+        } catch (_: Exception) {
+            "🌐 Network status unavailable"
+        }
+    }
+
     private fun render() {
         ensureOverlay()
 
@@ -402,6 +479,9 @@ class IslandOverlayService : Service() {
         }
 
         label?.text = displayText
+
+        networkLabel?.text = getNetworkStatus()
+        networkLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
 
         volumeLabel?.text = "🔊 Media volume: $volumePercent%"
         volumeLabel?.visibility = if (expanded) View.VISIBLE else View.GONE
@@ -489,6 +569,7 @@ class IslandOverlayService : Service() {
         controls = null
         artworkView = null
         volumeLabel = null
+        networkLabel = null
         albumArt = null
 
         super.onDestroy()
