@@ -1,6 +1,8 @@
 
 package com.example.dynamicisland
 
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -44,6 +46,7 @@ class IslandOverlayService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var expanded = false
+    private var sizeAnimator: ValueAnimator? = null
     private var lastMessage = "Dynamic Island"
     private var mediaInfo = "No music playing"
     private var batteryLevel = -1
@@ -219,8 +222,7 @@ class IslandOverlayService : Service() {
             )
 
             setOnClickListener {
-                expanded = !expanded
-                render()
+                toggleExpanded()
             }
         }
 
@@ -248,6 +250,52 @@ class IslandOverlayService : Service() {
         }
 
         wm.addView(island, params)
+    }
+
+    private fun toggleExpanded() {
+        val oldWidth = params.width
+        val oldHeight = params.height
+
+        expanded = !expanded
+        render()
+
+        val targetWidth = params.width
+        val targetHeight = params.height
+
+        params.width = oldWidth
+        params.height = oldHeight
+
+        try {
+            island?.let { wm.updateViewLayout(it, params) }
+        } catch (_: Exception) {
+            return
+        }
+
+        sizeAnimator?.cancel()
+
+        sizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 250
+            interpolator = DecelerateInterpolator()
+
+            addUpdateListener { animator ->
+                val progress = animator.animatedValue as Float
+
+                params.width = (
+                    oldWidth + (targetWidth - oldWidth) * progress
+                ).toInt()
+
+                params.height = (
+                    oldHeight + (targetHeight - oldHeight) * progress
+                ).toInt()
+
+                try {
+                    island?.let { wm.updateViewLayout(it, params) }
+                } catch (_: Exception) {
+                }
+            }
+
+            start()
+        }
     }
 
     private fun render() {
