@@ -1,4 +1,3 @@
-
 package com.example.dynamicisland
 
 import android.app.Notification
@@ -23,8 +22,8 @@ class IslandNotificationListener : NotificationListenerService() {
             Notification.EXTRA_TEXT
         )?.toString().orEmpty()
 
-        val artist = extras.getCharSequence(
-            "android.subText"
+        val subText = extras.getCharSequence(
+            Notification.EXTRA_SUB_TEXT
         )?.toString().orEmpty()
 
         val isCall =
@@ -38,13 +37,16 @@ class IslandNotificationListener : NotificationListenerService() {
 
         val message = when {
             isCall -> {
-                "📞 ${listOf(title, body)
+                val caller = listOf(title, body, subText)
                     .filter { it.isNotBlank() }
-                    .joinToString(" • ")}"
+                    .distinct()
+                    .joinToString(" • ")
+
+                "📞 Incoming call\n$caller"
             }
 
             isMedia -> {
-                val musicInfo = listOf(title, artist, body)
+                val musicInfo = listOf(title, subText, body)
                     .filter { it.isNotBlank() }
                     .distinct()
                     .joinToString(" • ")
@@ -70,8 +72,26 @@ class IslandNotificationListener : NotificationListenerService() {
             putExtra("source_package", packageName)
             putExtra("is_media", isMedia)
             putExtra("is_call", isCall)
+            putExtra("is_ongoing", sbn.isOngoing)
         }
 
         sendBroadcast(intent)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn ?: return
+
+        if (sbn.notification.category == Notification.CATEGORY_CALL) {
+            val intent = Intent(
+                IslandOverlayService.ACTION_NOTIFICATION
+            ).apply {
+                setPackage(this@IslandNotificationListener.packageName)
+                putExtra(IslandOverlayService.EXTRA_TEXT, "")
+                putExtra("is_call", false)
+                putExtra("call_ended", true)
+            }
+
+            sendBroadcast(intent)
+        }
     }
 }
