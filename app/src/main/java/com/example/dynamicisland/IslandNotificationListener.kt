@@ -1,17 +1,66 @@
+
 package com.example.dynamicisland
 
+import android.app.Notification
 import android.content.Intent
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
 
 class IslandNotificationListener : NotificationListenerService() {
-    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification?) {
-        val n = sbn?.notification ?: return
-        val extras = n.extras
-        val title = extras.getCharSequence("android.title")?.toString().orEmpty()
-        val body = extras.getCharSequence("android.text")?.toString().orEmpty()
-        val message = listOf(title, body).filter { it.isNotBlank() }.joinToString(" • ")
-        if (message.isNotBlank()) {
-            sendBroadcast(Intent(IslandOverlayService.ACTION_NOTIFICATION).putExtra(IslandOverlayService.EXTRA_TEXT, message))
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        sbn ?: return
+
+        val notification = sbn.notification ?: return
+        val extras = notification.extras ?: return
+
+        val packageName = sbn.packageName
+
+        val title = extras
+            .getCharSequence(Notification.EXTRA_TITLE)
+            ?.toString()
+            .orEmpty()
+
+        val body = extras
+            .getCharSequence(Notification.EXTRA_TEXT)
+            ?.toString()
+            .orEmpty()
+
+        val artist = extras
+            .getCharSequence("android.subText")
+            ?.toString()
+            .orEmpty()
+
+        val isMedia =
+            notification.category == Notification.CATEGORY_TRANSPORT ||
+            extras.containsKey("android.mediaSession") ||
+            packageName.contains("music", ignoreCase = true) ||
+            packageName.contains("spotify", ignoreCase = true)
+
+        val message = if (isMedia) {
+            val musicInfo = listOf(title, artist, body)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" • ")
+
+            if (musicInfo.isBlank()) return
+
+            "🎵 $musicInfo"
+        } else {
+            listOf(title, body)
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
         }
+
+        if (message.isBlank()) return
+
+        val intent = Intent(IslandOverlayService.ACTION_NOTIFICATION).apply {
+            setPackage(this@IslandNotificationListener.packageName)
+            putExtra(IslandOverlayService.EXTRA_TEXT, message)
+            putExtra("source_package", packageName)
+            putExtra("is_media", isMedia)
+        }
+
+        sendBroadcast(intent)
     }
 }
