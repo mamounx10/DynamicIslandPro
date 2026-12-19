@@ -1,8 +1,10 @@
 
+
 package com.example.dynamicisland
 
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -12,7 +14,7 @@ import android.os.Looper
 
 class MediaControllerHelper(
     private val context: Context,
-    private val onChanged: (String) -> Unit
+    private val onChanged: (String, Bitmap?) -> Unit
 ) {
     private var manager: MediaSessionManager? = null
     private var controller: MediaController? = null
@@ -30,7 +32,7 @@ class MediaControllerHelper(
 
         override fun onSessionDestroyed() {
             controller = null
-            onChanged("No music playing")
+            onChanged("No music playing", null)
         }
     }
 
@@ -60,15 +62,13 @@ class MediaControllerHelper(
 
             selectController(manager?.getActiveSessions(component))
         } catch (_: SecurityException) {
-            onChanged("Enable notification access")
+            onChanged("Enable notification access", null)
         } catch (_: Exception) {
-            onChanged("No music available")
+            onChanged("No music available", null)
         }
     }
 
-    private fun selectController(
-        sessions: List<MediaController>?
-    ) {
+    private fun selectController(sessions: List<MediaController>?) {
         val selected = sessions?.firstOrNull()
 
         if (controller?.sessionToken == selected?.sessionToken) {
@@ -83,16 +83,18 @@ class MediaControllerHelper(
 
         controller = selected
 
-        controller?.registerCallback(callback)
+        try {
+            controller?.registerCallback(callback)
+        } catch (_: Exception) {
+        }
+
         publish()
     }
 
     fun playPause() {
         val current = controller ?: return
 
-        if (current.playbackState?.state ==
-            PlaybackState.STATE_PLAYING
-        ) {
+        if (current.playbackState?.state == PlaybackState.STATE_PLAYING) {
             current.transportControls.pause()
         } else {
             current.transportControls.play()
@@ -119,21 +121,25 @@ class MediaControllerHelper(
             MediaMetadata.METADATA_KEY_ARTIST
         ) ?: "Unknown artist"
 
-        val playing =
-            state?.state == PlaybackState.STATE_PLAYING
+        val artwork = metadata?.getBitmap(
+            MediaMetadata.METADATA_KEY_ART
+        ) ?: metadata?.getBitmap(
+            MediaMetadata.METADATA_KEY_ALBUM_ART
+        )
+
+        val playing = state?.state == PlaybackState.STATE_PLAYING
 
         onChanged(
             "$title • $artist • " +
-                if (playing) "Playing" else "Paused"
+                if (playing) "Playing" else "Paused",
+            artwork
         )
     }
 
     fun stop() {
         try {
             controller?.unregisterCallback(callback)
-            manager?.removeOnActiveSessionsChangedListener(
-                sessionListener
-            )
+            manager?.removeOnActiveSessionsChangedListener(sessionListener)
         } catch (_: Exception) {
         }
 

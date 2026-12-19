@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.SimpleDateFormat
@@ -35,6 +37,8 @@ class IslandOverlayService : Service() {
 
     private var island: LinearLayout? = null
     private var label: TextView? = null
+    private var artworkView: ImageView? = null
+    private var albumArt: Bitmap? = null
     private var controls: LinearLayout? = null
 
     private var previousButton: TextView? = null
@@ -114,9 +118,10 @@ class IslandOverlayService : Service() {
             IntentFilter(ACTION_NOTIFICATION)
         )
 
-        mediaHelper = MediaControllerHelper(this) { info ->
+        mediaHelper = MediaControllerHelper(this) { info, artwork ->
             mainHandler.post {
                 mediaInfo = info
+                albumArt = artwork
                 render()
             }
         }
@@ -194,6 +199,11 @@ class IslandOverlayService : Service() {
             mediaHelper?.next()
         }
 
+        artworkView = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+        }
+
         controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -225,6 +235,14 @@ class IslandOverlayService : Service() {
             addView(
                 label,
                 LinearLayout.LayoutParams(-1, -2)
+            )
+
+            addView(
+                artworkView,
+                LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                    gravity = Gravity.CENTER
+                    bottomMargin = dp(5)
+                }
             )
 
             addView(
@@ -343,6 +361,13 @@ class IslandOverlayService : Service() {
 
         label?.text = displayText
 
+        artworkView?.setImageBitmap(albumArt)
+        artworkView?.visibility = if (expanded && hasMusic && albumArt != null) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
+
         controls?.visibility = if (expanded && hasMusic) {
             View.VISIBLE
         } else {
@@ -368,7 +393,7 @@ class IslandOverlayService : Service() {
 
         params.height = dp(
             if (expanded) {
-                if (hasMusic) 116 else 82
+                if (hasMusic && albumArt != null) 166 else if (hasMusic) 116 else 82
             } else {
                 40
             }
@@ -415,6 +440,8 @@ class IslandOverlayService : Service() {
         island = null
         label = null
         controls = null
+        artworkView = null
+        albumArt = null
 
         super.onDestroy()
     }
